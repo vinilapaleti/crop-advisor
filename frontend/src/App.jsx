@@ -371,7 +371,7 @@ export default function App() {
   const [locationName, setLocationName] = useState('')
   const [fetchingLocationName, setFetchingLocationName] = useState(false)
   const lastGeocodedCoords = useRef('')
-  
+
   // Scan History in LocalStorage
   const [history, setHistory] = useState(() => {
     try {
@@ -501,7 +501,7 @@ export default function App() {
 
       if (videoRef.current) {
         videoRef.current.srcObject = stream
-        videoRef.current.play().catch(() => {})
+        videoRef.current.play().catch(() => { })
       }
     } catch (err) {
       console.error('Camera access error:', err)
@@ -671,7 +671,7 @@ export default function App() {
     console.log(`[handleSubmit] Sending FormData to /api/diagnose`, { requestId, imageFile: photo?.name, imageSize: photo?.size })
 
     try {
-      const res = await fetch('/api/diagnose', {
+      const res = await fetch(`${import.meta.env.VITE_API_URL}/api/diagnose`, {
         method: 'POST',
         body: formData,
         cache: 'no-store',  // Ensure no browser-level HTTP caching
@@ -872,20 +872,19 @@ export default function App() {
     </div>
 
     <div class="section-heading">02. Recommended Treatment Guidance (WHAT TO DO)</div>
-    ${
-      result.treatmentStages
+    ${result.treatmentStages
         ? Object.entries(result.treatmentStages)
-            .map(
-              ([key, val]) => `
+          .map(
+            ([key, val]) => `
           <div class="treatment-card">
             <div class="treatment-title">${key.toUpperCase()}</div>
             <div class="treatment-text">${val}</div>
           </div>
         `
-            )
-            .join('')
+          )
+          .join('')
         : '<p>Standard agronomic treatment recommended.</p>'
-    }
+      }
 
     <div class="section-heading">03. Weather Intelligence & Recommended Action Window</div>
     <div class="window-card">
@@ -903,23 +902,23 @@ export default function App() {
 </body>
 </html>`
 
-  const printWindow = window.open('', '_blank')
-  if (printWindow) {
-    printWindow.document.write(reportHtml)
-    printWindow.document.close()
-    printWindow.focus()
-  } else {
-    const blob = new Blob([reportHtml], { type: 'text/html;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `AgriSaarthi_OfficialReport_${cropName}_${new Date().toISOString().slice(0, 10)}.html`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    URL.revokeObjectURL(url)
+    const printWindow = window.open('', '_blank')
+    if (printWindow) {
+      printWindow.document.write(reportHtml)
+      printWindow.document.close()
+      printWindow.focus()
+    } else {
+      const blob = new Blob([reportHtml], { type: 'text/html;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `AgriSaarthi_OfficialReport_${cropName}_${new Date().toISOString().slice(0, 10)}.html`
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(url)
+    }
   }
-}
 
   const confPct = result?.diagnosis
     ? (result.diagnosis.confidencePercent ?? Math.round((result.diagnosis.confidence || 0) * 100))
@@ -942,10 +941,10 @@ export default function App() {
 
   // Category display config
   const CATEGORY_CONFIG = {
-    Crop:      { icon: '🌾', label: 'Crop',      color: '#176B3A' },
+    Crop: { icon: '🌾', label: 'Crop', color: '#176B3A' },
     Vegetable: { icon: '🥬', label: 'Vegetable', color: '#2d7a2a' },
-    Flower:    { icon: '🌸', label: 'Flower',    color: '#9c4a8a' },
-    Unknown:   { icon: '🌿', label: 'Plant',     color: '#5A6E64' },
+    Flower: { icon: '🌸', label: 'Flower', color: '#9c4a8a' },
+    Unknown: { icon: '🌿', label: 'Plant', color: '#5A6E64' },
   }
   const categoryConfig = CATEGORY_CONFIG[detectedCategory] || CATEGORY_CONFIG.Unknown
 
@@ -1079,14 +1078,14 @@ export default function App() {
               <div className="hero-visual-centerpiece">
                 <div className="visual-leaf-container">
                   <svg className="visual-leaf-bg" viewBox="0 0 400 300" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="AI scanning a crop leaf illustration showing disease detection">
-                    <rect width="400" height="300" fill="#15261C"/>
+                    <rect width="400" height="300" fill="#15261C" />
                     <path d="M0 160C100 140 200 170 400 140V300H0V160Z" fill="#1E3D29" />
                     <path d="M0 190C120 175 240 210 400 185V300H0V190Z" fill="#254D34" />
-                    <path d="M200 30C130 30 70 100 70 190C140 190 200 150 200 100C200 150 260 190 330 190C330 100 270 30 200 30Z" fill="#2B5B3E"/>
+                    <path d="M200 30C130 30 70 100 70 190C140 190 200 150 200 100C200 150 260 190 330 190C330 100 270 30 200 30Z" fill="#2B5B3E" />
                     <circle cx="165" cy="105" r="24" fill="#F2A93B" opacity="0.45" />
                     <circle cx="165" cy="105" r="12" fill="#D9534F" opacity="0.8" />
                     <circle cx="225" cy="140" r="18" fill="#F2A93B" opacity="0.4" />
-                    <path d="M200 30L200 220" stroke="#A8D96C" strokeWidth="2.5" opacity="0.75"/>
+                    <path d="M200 30L200 220" stroke="#A8D96C" strokeWidth="2.5" opacity="0.75" />
                   </svg>
                   <div className="ai-scan-beam" />
                   <div className="ai-target-corners" />
@@ -1314,8 +1313,8 @@ export default function App() {
                             {fetchingLocationName
                               ? (lang === 'te' ? 'స్థాన పేరు శోధిస్తోంది...' : 'Resolving location name...')
                               : locationName
-                              ? locationName
-                              : `Coordinates: ${lat}, ${lng}`}
+                                ? locationName
+                                : `Coordinates: ${lat}, ${lng}`}
                           </span>
                         </div>
                       )}
@@ -1434,8 +1433,8 @@ export default function App() {
                           {result.weather.current.humidity >= 70
                             ? 'High — increases fungal spread risk'
                             : result.weather.current.humidity >= 50
-                            ? 'Moderate — monitor closely'
-                            : 'Low — favorable for treatment'}
+                              ? 'Moderate — monitor closely'
+                              : 'Low — favorable for treatment'}
                         </span>
                       </div>
                       <div className="climate-factor">
@@ -1448,8 +1447,8 @@ export default function App() {
                           {result.weather.current.precipitationProbability >= 40
                             ? 'High — spraying now will wash off treatment'
                             : result.weather.current.precipitationProbability >= 15
-                            ? 'Moderate — delay if possible'
-                            : 'Low — good conditions for spraying'}
+                              ? 'Moderate — delay if possible'
+                              : 'Low — good conditions for spraying'}
                         </span>
                       </div>
                       <div className="climate-factor">
@@ -1462,8 +1461,8 @@ export default function App() {
                           {result.weather.current.windSpeed >= 20
                             ? 'High wind — spray drift likely'
                             : result.weather.current.windSpeed >= 10
-                            ? 'Moderate — acceptable conditions'
-                            : 'Calm — ideal spray conditions'}
+                              ? 'Moderate — acceptable conditions'
+                              : 'Calm — ideal spray conditions'}
                         </span>
                       </div>
                     </div>
