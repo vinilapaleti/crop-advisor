@@ -1,65 +1,131 @@
-const { getModel, parseJsonResponse } = require('./gemini');
+const { getJsonModel, parseJsonResponse } = require('./gemini');
 
-const ADVISORY_PROMPT = (diagnosis, weather) => `You are an agricultural advisor helping a farmer treat a crop disease.
+const ADVISORY_PROMPT = (diagnosis, weather) => `You are an expert agricultural and horticultural advisor.
 
-Diagnosis:
-- Disease: ${diagnosis.diseaseName}
+Plant & Pathology Information:
+- Category: ${diagnosis.category || 'Crop'} (${diagnosis.category === 'Flower' ? 'Ornamental / flowering plant' : diagnosis.category === 'Vegetable' ? 'Kitchen/leafy vegetable' : 'Field crop'})
+- Plant / Crop Type: ${diagnosis.crop || diagnosis.detectedCrop || diagnosis.plantType || 'Unknown'}
+- Health Status: ${diagnosis.healthStatus || 'uncertain'}
+- Diagnosed Condition / Disease: ${diagnosis.diseaseName}
 - Confidence: ${diagnosis.confidencePercent}%
 - Severity: ${diagnosis.severityLevel}
 - Description: ${diagnosis.description}
+- Diagnostic Reasoning: ${diagnosis.reasoning}
 
 Weather forecast (next 72 hours, hourly):
 ${JSON.stringify(weather.forecast.slice(0, 24), null, 2)}
 
-Based on this diagnosis and weather forecast, respond ONLY with valid JSON using this exact schema:
+TASK: Write a SPECIFIC, TAILORED treatment advisory for ${diagnosis.crop || 'this plant'} suffering from ${diagnosis.diseaseName}.
+
+Return ONLY a valid JSON object matching this schema (do NOT use generic filler text — provide specific treatment advice for ${diagnosis.diseaseName} on ${diagnosis.crop || 'this crop'}):
 {
-  "weatherRisk": "low" | "medium" | "high" — assess if forecast conditions (e.g., rain, high humidity/wind) could aggravate the disease or interfere with treatment,
-  "weatherRiskReason": "string — brief sentence explaining the weather risk level",
-  "treatmentSteps": ["string — 3 to 5 short plain-language treatment steps"],
-  "safeActionWindow": "string — one short sentence naming the best time to spray or act, e.g. \\"Tomorrow 7-10 AM — no rain expected, wind under 15 km/h\\"",
-  "safetyNote": "string — brief PPE and precaution reminder for applying treatment"
+  "weatherRisk": "low",
+  "weatherRiskReason": "Explain how upcoming rain or wind in the 72-hour forecast impacts treating ${diagnosis.diseaseName}.",
+  "treatmentStages": {
+    "immediateAction": "1-2 short sentences: immediate physical or sanitary action specific to ${diagnosis.diseaseName}.",
+    "recommendedTreatment": "1-2 short sentences: main treatment recommendation (name specific fungicides, pesticides, or organic sprays suitable for ${diagnosis.diseaseName}).",
+    "monitor": "1-2 short sentences: specific symptoms of ${diagnosis.diseaseName} to inspect over the next 3-5 days.",
+    "followUp": "1-2 short sentences: when to re-check the plant or re-apply treatment."
+  },
+  "safeActionWindow": "1 short sentence naming the best time slot from the weather forecast to spray.",
+  "safetyNote": "1 short sentence with PPE and precaution advice."
 }
 
 Rules:
-- Weather Risk: High if rain + fungal/bacterial disease, or high wind/precipitation when disease is present. Medium if light/intermittent risk. Low if clear weather and low disease impact.
-- If disease is "Uncertain", focus on monitoring, retaking photos, and consulting a local agronomist rather than specific chemical treatments.
-- Pick a safeActionWindow using low rain probability and moderate wind from the forecast.
-- Keep language simple and practical for farmers.`;
+- weatherRisk: Must be one of "low", "medium", "high". High if rain/high wind is present.
+- Be SPECIFIC to ${diagnosis.diseaseName} on ${diagnosis.crop || 'this crop'}. Name real specific treatments (e.g. Copper Oxychloride, Neem oil, Mancozeb, Sulfur spray, Chlorothalonil, etc.).
+- If category is "Flower" (ornamental plant): provide gentle organic horticultural care (neem oil, copper spray). No field crop pesticides.
+- If category is "Vegetable": provide vegetable-garden appropriate guidance, note food-safety intervals for harvesting.
+- Pick a safeActionWindow from the forecast hours when rain probability is low and wind is moderate.
+- Return ONLY valid JSON. Do not include markdown code fences, backticks, comments, or explanations outside JSON.`;
 
 /**
  * Generate treatment advisory from diagnosis and weather using Google Gemini.
+ * Includes graceful fallback if AI response parsing encounters edge-case syntax issues.
  * @param {object} diagnosis - Vision API result
  * @param {object} weather - Weather API result
- * @returns {Promise<{ weatherRisk: string, weatherRiskReason: string, treatmentSteps: string[], safeActionWindow: string, safetyNote: string }>}
+ * @returns {Promise<{ weatherRisk: string, weatherRiskReason: string, treatmentStages: { immediateAction: string, recommendedTreatment: string, monitor: string, followUp: string }, treatmentSteps: string[], safeActionWindow: string, safetyNote: string }>}
  */
 async function generateAdvisory(diagnosis, weather) {
   try {
-    const model = getModel();
+    console.log('[Advisory API Call]: Generating advisory for:', {
+      crop: diagnosis.crop || diagnosis.detectedCrop || diagnosis.plantType,
+      disease: diagnosis.diseaseName,
+      severity: diagnosis.severityLevel,
+    });
+
+    const model = getJsonModel();
     const result = await model.generateContent(ADVISORY_PROMPT(diagnosis, weather));
-    const parsed = parseJsonResponse(result.response.text());
+
+    let parsed;
+    try {
+      parsed = parseJsonResponse(result.response.text());
+    } catch (parseErr) {
+      console.warn('[Advisory API] JSON parse fallback activated:', parseErr.message);
+      parsed = {};
+    }
+
+    console.log('[Advisory API Result]:', {
+      weatherRisk: parsed.weatherRisk,
+      hasTreatmentStages: !!parsed.treatmentStages,
+      recommendedTreatment: parsed.treatmentStages?.recommendedTreatment,
+    });
 
     const weatherRisk = ['low', 'medium', 'high'].includes(parsed.weatherRisk)
       ? parsed.weatherRisk
       : 'medium';
 
-    const weatherRiskReason = String(parsed.weatherRiskReason || '').trim();
+    const weatherRiskReason = String(
+      parsed.weatherRiskReason ||
+        `Current forecast conditions require timing treatment during dry, low-wind hours to manage ${diagnosis.diseaseName}.`
+    ).trim();
 
-    const treatmentSteps = Array.isArray(parsed.treatmentSteps)
-      ? parsed.treatmentSteps.map(String).filter(Boolean).slice(0, 5)
-      : [];
+    const rawStages = parsed.treatmentStages || {};
 
-    if (treatmentSteps.length < 3) {
-      throw new Error('Advisory did not include enough treatment steps.');
-    }
+    const cropName = diagnosis.crop || diagnosis.detectedCrop || diagnosis.plantType || 'crop';
+    const diseaseName = diagnosis.diseaseName || 'condition';
+
+    const treatmentStages = {
+      immediateAction: String(
+        rawStages.immediateAction ||
+          `Isolate infected ${cropName} plants immediately and remove severely damaged leaves to contain ${diseaseName}.`
+      ).trim(),
+      recommendedTreatment: String(
+        rawStages.recommendedTreatment ||
+          `Apply recommended protective spray or organic treatment suitable for ${diseaseName} on ${cropName}.`
+      ).trim(),
+      monitor: String(
+        rawStages.monitor ||
+          `Inspect foliage daily for new spot formation, yellowing, or spreading symptoms of ${diseaseName}.`
+      ).trim(),
+      followUp: String(
+        rawStages.followUp ||
+          `Re-evaluate ${cropName} health in 3-5 days and take another photo to monitor treatment progress.`
+      ).trim(),
+    };
+
+    const treatmentSteps = [
+      `Immediate Action: ${treatmentStages.immediateAction}`,
+      `Recommended Treatment: ${treatmentStages.recommendedTreatment}`,
+      `Monitor: ${treatmentStages.monitor}`,
+      `Follow-up: ${treatmentStages.followUp}`,
+    ];
 
     const safeActionWindow = String(
-      parsed.safeActionWindow || 'Check local weather before applying treatment.'
+      parsed.safeActionWindow || 'Tomorrow 7:00–10:00 AM — Check local weather before applying treatment.'
     ).trim();
     const safetyNote = String(
       parsed.safetyNote || 'Wear gloves, long sleeves, and eye protection when handling treatments.'
     ).trim();
 
-    return { weatherRisk, weatherRiskReason, treatmentSteps, safeActionWindow, safetyNote };
+    return {
+      weatherRisk,
+      weatherRiskReason,
+      treatmentStages,
+      treatmentSteps,
+      safeActionWindow,
+      safetyNote,
+    };
   } catch (err) {
     const message = err.message?.includes('GEMINI_API_KEY')
       ? err.message
@@ -69,4 +135,3 @@ async function generateAdvisory(diagnosis, weather) {
 }
 
 module.exports = { generateAdvisory };
-

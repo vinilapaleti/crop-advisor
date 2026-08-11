@@ -5,36 +5,47 @@
 }
 
 :root {
-  --parchment: #f7f3e9;
-  --earth: #3d3527;
-  --earth-muted: #5c5345;
-  --leaf: #6b8e4e;
-  --leaf-dark: #56733e;
-  --leaf-soft: #e8efe0;
-  --amber: #c17817;
-  --amber-soft: #f5e8d4;
-  --card: #ede4d3;
-  --card-border: #d9cdb8;
-  --input-bg: #faf6ee;
+  --bg: #F7FAF4;
+  --primary: #176B3A;
+  --primary-dark: #12542D;
+  --secondary: #4CAF50;
+  --accent: #A8D96C;
+  --weather-blue: #4B9CD3;
+  --weather-blue-soft: #EBF4FA;
+  --warning: #F2A93B;
+  --warning-soft: #FDF4E5;
+  --danger: #D9534F;
+  --danger-soft: #FDF0EF;
+  --text: #183027;
+  --text-muted: #5A6E64;
+  --card: #FFFFFF;
+  --card-border: #E1E8E2;
+  --input-bg: #F7FAF4;
+  --shadow-sm: 0 2px 8px rgba(24, 48, 39, 0.04);
+  --shadow-md: 0 4px 16px rgba(24, 48, 39, 0.08);
+  --shadow-lg: 0 8px 24px rgba(24, 48, 39, 0.12);
 
   --font-serif: 'Fraunces', Georgia, 'Times New Roman', serif;
   --font-sans: 'Source Sans 3', system-ui, -apple-system, sans-serif;
 
+  --radius-lg: 16px;
   --radius: 12px;
   --radius-sm: 8px;
-  --focus-ring: 0 0 0 3px rgba(107, 142, 78, 0.45);
+  --focus-ring: 0 0 0 3px rgba(23, 107, 58, 0.25);
 
   font-family: var(--font-sans);
-  font-size: 17px;
-  line-height: 1.65;
-  color: var(--earth);
-  background: var(--parchment);
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--text);
+  background: var(--bg);
   -webkit-font-smoothing: antialiased;
 }
 
 body {
   margin: 0;
   min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
 }
 
 #root {
@@ -46,6 +57,29 @@ body {
 }
 
 :focus-visible {
-  outline: 2px solid var(--leaf);
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+
+/* ── Dark Mode Root Tokens ── */
+.theme-dark,
+body:has(.theme-dark) {
+  --bg: #121915;
+  --primary: #4CAF50;
+  --primary-dark: #388E3C;
+  --secondary: #66BB6A;
+  --accent: #A8D96C;
+  --weather-blue: #4B9CD3;
+  --weather-blue-soft: rgba(75, 156, 211, 0.18);
+  --warning: #F2A93B;
+  --warning-soft: rgba(242, 169, 59, 0.18);
+  --danger: #D9534F;
+  --danger-soft: rgba(217, 83, 79, 0.18);
+  --text: #F0F5F2;
+  --text-muted: #A3B5AC;
+  --card: #1B241F;
+  --card-border: #2A3830;
+  --input-bg: #151D18;
+  background: #121915;
+  color: #F0F5F2;
 }

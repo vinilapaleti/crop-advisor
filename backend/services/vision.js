@@ -1,80 +1,169 @@
-const { getModel, parseJsonResponse } = require('./gemini');
-
-const VISION_PROMPT = (crop) => `You are an agricultural plant pathology assistant. Analyze this image for a ${crop} crop.
-
-FIRST, assess the image quality. Determine if the photo is clear enough for a reliable plant disease diagnosis.
-Image quality is INSUFFICIENT if:
-- The image is too blurry or out of focus.
-- The image is too dark or poorly lit.
-- The image does not clearly show a leaf or affected crop plant.
-
-Respond ONLY with valid JSON using this exact schema:
-{
-  "isQualitySufficient": boolean — true if clear leaf image, false if blurry, dark, or not a leaf photo,
-  "qualityIssue": "none" | "blurry" | "too_dark" | "not_a_leaf" | "other",
-  "qualityMessage": "string — friendly advice asking the farmer to retake the photo with tips if quality is insufficient, otherwise empty string",
-  "diseaseName": "string — common disease name, or \\"Uncertain\\" if symptoms are ambiguous",
-  "confidencePercent": number — integer 0-100 estimating how clearly symptoms match the diagnosis,
-  "description": "string — 1-2 plain sentences describing the disease or why diagnosis is uncertain",
-  "reasoning": "string — 2-3 short plain sentences explaining WHY this diagnosis was reached, describing specific visual symptoms observed (e.g. spot color, shape, yellow halos, leaf margin wilting, or affected area) in farmer-friendly language",
-  "severityLevel": "low" | "medium" | "high" — use "low" when uncertain
-}
-
-Rules:
-- If isQualitySufficient is false, keep diseaseName as "Uncertain", confidencePercent below 40, and write a helpful qualityMessage (e.g. "The photo is too blurry to identify leaf symptoms clearly. Please hold the camera steady in good light and take another picture of the affected leaf.").
-- reasoning must explain the specific visible clues on the leaf (e.g. "Dark brown spots with yellow borders visible on the upper leaves indicate early blight."). Keep language plain and non-technical for farmers.
-- confidencePercent must reflect image clarity and symptom match.
-- severityLevel must be one of: low, medium, high.`;
+const { getVisionModel, parseJsonResponse } = require('./gemini');
 
 /**
- * Analyze a crop leaf photo for disease using Google Gemini.
- * @param {Express.Multer.File} image - Uploaded image file
- * @param {string} crop - Crop type (Tomato, Cotton, etc.)
- * @returns {Promise<{ isQualitySufficient: boolean, qualityIssue: string, qualityMessage: string, diseaseName: string, confidencePercent: number, description: string, reasoning: string, severityLevel: string }>}
+ * Comprehensive single-call vision prompt.
+ * Handles: Crop / Vegetable / Flower / non-plant images.
+ * Returns structured JSON only — no markdown, no preamble.
  */
-async function callVisionAPI(image, crop) {
+const VISION_PROMPT = (growthStage) => `You are an expert AI botanist and agricultural plant pathologist.
+Return ONLY valid JSON matching this exact structure. Do not include markdown code fences, backticks, explanations, or any text outside the JSON object.
+
+Follow these steps in order:
+
+STEP 1 — CLASSIFY THE IMAGE:
+• Is this a plant? Set "isPlant" to true or false.
+• If it is NOT a plant (random object, food, person, landscape, etc.), set isPlant: false and fill only: isPlant, category: "Unknown", plantType: "", isQualitySufficient: false, qualityIssue: "not_a_plant", qualityMessage: "Please upload a clear photo of a plant leaf or flower.", and leave all other fields as empty strings or 0.
+
+STEP 2 — IDENTIFY CATEGORY AND PLANT TYPE (if isPlant is true):
+• Determine the category:
+  - "Crop": field crops (Tomato, Cotton, Paddy/Rice, Wheat, Maize, Potato, Chilli, Groundnut, Soybean, Sugarcane, Onion, Garlic, etc.)
+  - "Vegetable": kitchen/leafy vegetables (Spinach, Cabbage, Brinjal, Beans, Peas, Cucumber, Lettuce, Kale, etc.)
+  - "Flower": ornamental/flowering plants (Rose, Marigold, Sunflower, Hibiscus, Jasmine, Lotus, Dahlia, etc.)
+• Set "plantType" to the specific plant name (e.g. "Tomato", "Rose", "Spinach").
+
+STEP 3 — ASSESS IMAGE QUALITY:
+• "isQualitySufficient": false if the image is blurry, too dark, too far, or shows no visible leaf/flower surface. Otherwise true.
+• "qualityIssue": "none" | "blurry" | "too_dark" | "too_far" | "not_a_plant" | "other"
+• "qualityMessage": friendly one-sentence advice if quality is insufficient, otherwise empty string "".
+
+STEP 4 — ANALYSIS (based on category):
+FOR "Crop" or "Vegetable":
+• Run full disease pathology diagnosis.
+• "healthStatus": "healthy" | "diseased" | "uncertain"
+• "diseaseName": disease common name, or "Healthy" if no disease, or "Uncertain" if unclear.
+• "confidencePercent": integer 0–100 reflecting how clearly visual symptoms match the diagnosis.
+• "severityLevel": "low" | "medium" | "high" — use "low" for healthy plants.
+• "description": 1–2 plain sentences describing the condition.
+• "reasoning": 2–3 sentences explaining WHY — cite specific visible leaf traits (lesion shape, color, pattern, venation, etc.) and how you identified the crop type. Factor in the plant's ${growthStage || 'Vegetative'} growth stage.
+• "notes": brief optional context or agronomic note.
+
+FOR "Flower":
+• Run a general health and pest assessment (look for discoloration, wilting, pest damage, powdery mildew, etc.).
+• "healthStatus": "healthy" | "diseased" | "uncertain"
+• "diseaseName": observed issue (e.g. "Powdery Mildew", "Aphid Infestation", "Healthy", "Uncertain")
+• "confidencePercent": integer 0–100.
+• "severityLevel": "low" | "medium" | "high".
+• "description": 1–2 sentences.
+• "reasoning": 2–3 sentences on visual evidence observed.
+• "notes": "Ornamental plant — general health assessment provided. For crop-specific disease advisory, please use a crop leaf image."
+
+Return ONLY this JSON structure with ALL fields present:
+{
+  "isPlant": boolean,
+  "category": "Crop" | "Vegetable" | "Flower" | "Unknown",
+  "plantType": "string",
+  "isQualitySufficient": boolean,
+  "qualityIssue": "none" | "blurry" | "too_dark" | "too_far" | "not_a_plant" | "other",
+  "qualityMessage": "string",
+  "healthStatus": "healthy" | "diseased" | "uncertain",
+  "diseaseName": "string",
+  "confidencePercent": number,
+  "severityLevel": "low" | "medium" | "high",
+  "description": "string",
+  "reasoning": "string",
+  "notes": "string"
+}`;
+
+/**
+ * Analyze an uploaded image using Google Gemini vision.
+ * Single API call — classifies plant type/category AND diagnoses disease/health.
+ *
+ * @param {Express.Multer.File} image - Uploaded image buffer
+ * @param {string} growthStage - Growth stage hint (Seedling, Vegetative, Flowering, etc.)
+ * @returns {Promise<VisionResult>}
+ */
+async function callVisionAPI(image, growthStage) {
   try {
-    const model = getModel();
+    const base64Data = image.buffer.toString('base64');
+    console.log('[Vision API Input]:', {
+      filename: image.originalname || 'uploaded_image',
+      sizeBytes: image.size || image.buffer.length,
+      mimetype: image.mimetype,
+      growthStage,
+      base64Head: base64Data.slice(0, 30) + '...',
+    });
+
+    const model = getVisionModel();
     const result = await model.generateContent([
-      { text: VISION_PROMPT(crop) },
+      { text: VISION_PROMPT(growthStage) },
       {
         inlineData: {
           mimeType: image.mimetype,
-          data: image.buffer.toString('base64'),
+          data: base64Data,
         },
       },
     ]);
 
+    // Use centralized robust JSON parser from gemini.js
     const parsed = parseJsonResponse(result.response.text());
 
+    console.log('[Vision API Parsed Result]:', {
+      isPlant: parsed.isPlant,
+      category: parsed.category,
+      plantType: parsed.plantType,
+      diseaseName: parsed.diseaseName,
+      confidencePercent: parsed.confidencePercent,
+    });
+
+    // ── Validate and normalize all fields ─────────────────────────────────────
+
+    const isPlant = parsed.isPlant !== false;
+
+    const VALID_CATEGORIES = ['Crop', 'Vegetable', 'Flower', 'Unknown'];
+    const category = VALID_CATEGORIES.includes(parsed.category) ? parsed.category : 'Crop';
+
+    const plantType = String(parsed.plantType || parsed.detectedCrop || 'Unknown Plant').trim();
+    const detectedCrop = plantType;
+
     const isQualitySufficient = parsed.isQualitySufficient !== false;
-    const qualityIssue = String(parsed.qualityIssue || 'none').trim();
+    const VALID_QUALITY_ISSUES = ['none', 'blurry', 'too_dark', 'too_far', 'not_a_plant', 'other'];
+    const qualityIssue = VALID_QUALITY_ISSUES.includes(parsed.qualityIssue)
+      ? parsed.qualityIssue
+      : 'none';
     const qualityMessage = String(
-      parsed.qualityMessage || 'The uploaded image is not clear enough. Please retake the photo with good lighting and focus on the affected leaf.'
+      parsed.qualityMessage ||
+        'The uploaded image is not clear enough. Please retake with good lighting and focus on the leaf or flower.'
     ).trim();
 
+    const VALID_HEALTH = ['healthy', 'diseased', 'uncertain'];
+    const healthStatus = VALID_HEALTH.includes(parsed.healthStatus)
+      ? parsed.healthStatus
+      : 'uncertain';
+
     const diseaseName = String(parsed.diseaseName || 'Uncertain').trim();
+
     const confidencePercent = Math.min(
       100,
       Math.max(0, Math.round(Number(parsed.confidencePercent) || 0))
     );
-    const description = String(parsed.description || 'Unable to generate a description.').trim();
+
+    const description = String(parsed.description || 'Visual analysis completed.').trim();
     const reasoning = String(
-      parsed.reasoning || 'Visual symptoms on the leaf match patterns associated with this condition.'
+      parsed.reasoning || 'Visual features were examined to reach this assessment.'
     ).trim();
-    const severityLevel = ['low', 'medium', 'high'].includes(parsed.severityLevel)
+
+    const VALID_SEVERITY = ['low', 'medium', 'high'];
+    const severityLevel = VALID_SEVERITY.includes(parsed.severityLevel)
       ? parsed.severityLevel
       : 'low';
 
+    const notes = String(parsed.notes || '').trim();
+
     return {
+      isPlant,
+      category,
+      plantType,
+      detectedCrop,
       isQualitySufficient,
       qualityIssue,
       qualityMessage,
+      healthStatus,
       diseaseName,
       confidencePercent,
       description,
       reasoning,
       severityLevel,
+      notes,
     };
   } catch (err) {
     const message = err.message?.includes('GEMINI_API_KEY')
@@ -85,5 +174,3 @@ async function callVisionAPI(image, crop) {
 }
 
 module.exports = { callVisionAPI };
-
-
